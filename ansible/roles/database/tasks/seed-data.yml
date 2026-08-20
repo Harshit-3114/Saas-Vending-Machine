@@ -1,0 +1,130 @@
+---
+# Seed tenant database with initial data
+
+- name: Create users table
+  shell: |
+    PGPASSWORD="{{ db_password }}" psql \
+      -h "{{ db_host }}" \
+      -p "{{ db_port | default(5432) }}" \
+      -U "{{ db_user }}" \
+      -d "{{ db_name }}" \
+      -c "
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        first_name VARCHAR(100),
+        last_name VARCHAR(100),
+        role VARCHAR(50) DEFAULT 'user',
+        is_active BOOLEAN DEFAULT true,
+        email_verified BOOLEAN DEFAULT false,
+        last_login TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+      CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+      "
+  environment:
+    PGSSLMODE: require
+  ignore_errors: yes
+
+- name: Create tenant_settings table
+  shell: |
+    PGPASSWORD="{{ db_password }}" psql \
+      -h "{{ db_host }}" \
+      -p "{{ db_port | default(5432) }}" \
+      -U "{{ db_user }}" \
+      -d "{{ db_name }}" \
+      -c "
+      CREATE TABLE IF NOT EXISTS tenant_settings (
+        id SERIAL PRIMARY KEY,
+        setting_key VARCHAR(255) UNIQUE NOT NULL,
+        setting_value TEXT,
+        setting_type VARCHAR(50) DEFAULT 'string',
+        is_encrypted BOOLEAN DEFAULT false,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      "
+  environment:
+    PGSSLMODE: require
+  ignore_errors: yes
+
+- name: Create audit_logs table
+  shell: |
+    PGPASSWORD="{{ db_password }}" psql \
+      -h "{{ db_host }}" \
+      -p "{{ db_port | default(5432) }}" \
+      -U "{{ db_user }}" \
+      -d "{{ db_name }}" \
+      -c "
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id BIGSERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id),
+        action VARCHAR(100) NOT NULL,
+        entity_type VARCHAR(100),
+        entity_id VARCHAR(255),
+        old_values JSONB,
+        new_values JSONB,
+        ip_address INET,
+        user_agent TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON audit_logs(user_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at);
+      "
+  environment:
+    PGSSLMODE: require
+  ignore_errors: yes
+
+- name: Create sessions table
+  shell: |
+    PGPASSWORD="{{ db_password }}" psql \
+      -h "{{ db_host }}" \
+      -p "{{ db_port | default(5432) }}" \
+      -U "{{ db_user }}" \
+      -d "{{ db_name }}" \
+      -c "
+      CREATE TABLE IF NOT EXISTS sessions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        token VARCHAR(255) UNIQUE NOT NULL,
+        expires_at TIMESTAMP NOT NULL,
+        ip_address INET,
+        user_agent TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
+      CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+      "
+  environment:
+    PGSSLMODE: require
+  ignore_errors: yes
+
+- name: Insert default tenant settings
+  shell: |
+    PGPASSWORD="{{ db_password }}" psql \
+      -h "{{ db_host }}" \
+      -p "{{ db_port | default(5432) }}" \
+      -U "{{ db_user }}" \
+      -d "{{ db_name }}" \
+      -c "
+      INSERT INTO tenant_settings (setting_key, setting_value, setting_type) VALUES
+        ('tenant_name', '{{ tenant_name }}', 'string'),
+        ('tenant_id', '{{ tenant_id }}', 'string'),
+        ('tenant_tier', '{{ tenant_tier | default('standard') }}', 'string'),
+        ('environment', '{{ environment | default('dev') }}', 'string'),
+        ('created_at', CURRENT_TIMESTAMP::text, 'datetime')
+      ON CONFLICT (setting_key) DO NOTHING;
+      "
+  environment:
+    PGSSLMODE: require
+  ignore_errors: yes
+  register: settings_result
+
+- name: Display seed completion
+  debug:
+    msg: "Database seeding completed for tenant {{ tenant_name }}"

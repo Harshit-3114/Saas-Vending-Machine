@@ -1,0 +1,20 @@
+{
+    "tenant_name": "mytenant",
+    "tenant_id": "mytenant-1777450851-30aa72e6",
+    "environment": "dev",
+    "tier": "standard",
+    "aws_region": "local",
+    "status": "active",
+    "created_at": "2026-04-29T08:20:54Z",
+    "created_by": "harsh",
+    "resources": {
+        "namespace": "mytenant",
+        "database": "tenant_mytenant_db",
+        "deployment": "mytenant-app",
+        "service": "mytenant-service"
+    },
+    "endpoints": {
+        "app_url": "http://mytenant.localhost",
+        "api_url": "http://api-mytenant.localhost"
+    }
+}

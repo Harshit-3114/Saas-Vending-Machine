@@ -1,0 +1,21 @@
+---
+# Database Role - Default Variables
+
+# Database connection
+db_admin_user: postgres
+db_admin_password: ""
+db_host: localhost
+db_port: 5432
+
+# Tenant database settings
+tenant_db_name: ""
+tenant_db_user: ""
+tenant_db_password: ""
+tenant_schema: public
+
+# PostgreSQL SSL mode
+pg_ssl_mode: require
+
+# Retry settings
+db_connection_retries: 10
+db_connection_delay: 10

@@ -1,0 +1,75 @@
+# SaaS Vending Machine - Git Ignore
+
+# Environment variables with credentials
+.env
+.env.local
+.env.*.local
+
+# AWS credentials
+.aws/
+aws-credentials
+
+# SSH Keys
+*.pem
+*.key
+id_rsa
+id_rsa.pub
+
+# Ansible Vault password
+ansible/.vault-pass
+.vault-pass
+
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+crash.log
+*.tfvars
+!terraform/environments/*/terraform.tfvars.example
+
+# Tenant-specific tfvars (auto-generated)
+terraform/environments/*/terraform-*.tfvars
+
+# Temporary files
+*.tmp
+*.bak
+*.backup
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Backup files
+backups/*/
+!backups/.gitkeep
+
+# Tenant metadata (may contain sensitive info)
+tenants/*.json
+!tenants/.gitkeep
+
+# Logs
+*.log
+logs/
+
+# Generated outputs
+/tmp/
+*.out
+
+# Kubernetes
+kubeconfig
+*.kubeconfig
+
+# Test outputs
+test-results/
+coverage/

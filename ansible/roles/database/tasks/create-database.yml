@@ -1,0 +1,47 @@
+---
+# Create tenant database
+
+- name: Wait for database endpoint to be reachable
+  wait_for:
+    host: "{{ db_host }}"
+    port: "{{ db_port | default(5432) }}"
+    timeout: 300
+    delay: 10
+  ignore_errors: yes
+
+- name: Check database connectivity
+  shell: |
+    PGPASSWORD="{{ db_admin_password }}" psql \
+      -h "{{ db_host }}" \
+      -p "{{ db_port | default(5432) }}" \
+      -U "{{ db_admin_user }}" \
+      -d postgres \
+      -c "SELECT 1;"
+  environment:
+    PGSSLMODE: require
+  register: db_connectivity
+  ignore_errors: yes
+  no_log: true
+
+- name: Debug database connectivity
+  debug:
+    msg: "Database connectivity check: {{ 'success' if db_connectivity.rc == 0 else 'failed' }}"
+
+- name: Create tenant database
+  shell: |
+    PGPASSWORD="{{ db_admin_password }}" psql \
+      -h "{{ db_host }}" \
+      -p "{{ db_port | default(5432) }}" \
+      -U "{{ db_admin_user }}" \
+      -d postgres \
+      -c "CREATE DATABASE {{ db_name }} WITH ENCODING = 'UTF8' LC_COLLATE = 'en_US.UTF-8' LC_CTYPE = 'en_US.UTF-8' TEMPLATE template0;"
+  environment:
+    PGSSLMODE: require
+  when: db_connectivity.rc == 0
+  ignore_errors: yes
+  register: create_db_result
+  no_log: true
+
+- name: Display database creation result
+  debug:
+    msg: "Database {{ db_name }} creation: {{ 'success' if create_db_result.rc == 0 else 'already exists or failed' }}"

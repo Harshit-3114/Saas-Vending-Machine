@@ -1,0 +1,45 @@
+# Tenant ConfigMap Template
+# This template is processed by envsubst to create tenant-specific ConfigMaps
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${TENANT_NAME}-config
+  namespace: ${TENANT_NAME}
+  labels:
+    tenant: ${TENANT_NAME}
+    tier: ${TENANT_TIER}
+    environment: ${ENVIRONMENT}
+data:
+  # Application Configuration
+  APP_NAME: "${TENANT_NAME}"
+  APP_ENV: "${ENVIRONMENT}"
+  TENANT_ID: "${TENANT_ID}"
+  TENANT_TIER: "${TENANT_TIER}"
+
+  # Database Configuration
+  DB_HOST: "${DB_HOST:-localhost}"
+  DB_PORT: "${DB_PORT:-5432}"
+  DB_NAME: "tenant_${TENANT_NAME}_db"
+  DB_USER: "tenant_${TENANT_NAME}_user"
+
+  # Cache Configuration
+  CACHE_HOST: "${CACHE_HOST:-localhost}"
+  CACHE_PORT: "${CACHE_PORT:-6379}"
+
+  # S3 Configuration
+  S3_BUCKET: "saas-tenant-${TENANT_NAME}-${TENANT_ID}"
+  S3_REGION: "${AWS_REGION:-us-east-1}"
+
+  # Logging
+  LOG_LEVEL: "${LOG_LEVEL:-info}"
+  LOG_FORMAT: "json"
+
+  # Feature Flags
+  ENABLE_AUDIT_LOG: "true"
+  ENABLE_METRICS: "true"
+  ENABLE_CACHING: "${ENABLE_CACHING:-false}"
+
+  # Resource Limits
+  MAX_UPLOAD_SIZE: "100MB"
+  REQUEST_TIMEOUT: "30s"

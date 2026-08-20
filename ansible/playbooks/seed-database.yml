@@ -1,0 +1,281 @@
+---
+- name: Seed Tenant Database
+  hosts: bastion
+  become: yes
+  gather_facts: no
+
+  vars:
+    db_admin_user: "postgres"
+    db_admin_password: "{{ vault_db_admin_password | default(lookup('env', 'DB_ADMIN_PASSWORD')) }}"
+    db_host: "{{ hostvars[inventory_hostname]['db_endpoint'] | default(database_endpoint) }}"
+    db_port: "{{ hostvars[inventory_hostname]['db_port'] | default(database_port) | default(5432) }}"
+
+  tasks:
+    - name: Debug - Show tenant information
+      debug:
+        msg:
+          - "Tenant: {{ tenant_name }}"
+          - "Database: {{ db_name }}"
+          - "User: {{ db_user }}"
+          - "Host: {{ db_host }}"
+          - "Port: {{ db_port }}"
+
+    - name: Wait for database to be available
+      wait_for:
+        host: "{{ db_host }}"
+        port: "{{ db_port }}"
+        timeout: 300
+        delay: 10
+      ignore_errors: yes
+
+    - name: Install PostgreSQL client (if not present)
+      yum:
+        name: postgresql15
+        state: present
+      when: ansible_os_family == "RedHat"
+      ignore_errors: yes
+
+    - name: Install PostgreSQL client (Debian/Ubuntu)
+      apt:
+        name: postgresql-client
+        state: present
+      when: ansible_os_family == "Debian"
+      ignore_errors: yes
+
+    - name: Create tenant database
+      postgresql_db:
+        name: "{{ db_name }}"
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_admin_user }}"
+        login_password: "{{ db_admin_password }}"
+        login_port: "{{ db_port }}"
+        state: present
+      environment:
+        PGSSLMODE: require
+      ignore_errors: yes
+
+    - name: Create tenant database user
+      postgresql_user:
+        name: "{{ db_user }}"
+        password: "{{ db_password }}"
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_admin_user }}"
+        login_password: "{{ db_admin_password }}"
+        login_port: "{{ db_port }}"
+        state: present
+        priv: "{{ db_name }}.*:ALL"
+      environment:
+        PGSSLMODE: require
+      ignore_errors: yes
+
+    - name: Grant all privileges on database to user
+      postgresql_query:
+        query: "GRANT ALL PRIVILEGES ON DATABASE {{ db_name }} TO {{ db_user }};"
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_admin_user }}"
+        login_password: "{{ db_admin_password }}"
+        login_port: "{{ db_port }}"
+      environment:
+        PGSSLMODE: require
+      ignore_errors: yes
+
+    - name: Create initial schema
+      postgresql_query:
+        query: |
+          CREATE SCHEMA IF NOT EXISTS {{ tenant_name }};
+          GRANT ALL ON SCHEMA {{ tenant_name }} TO {{ db_user }};
+          ALTER DATABASE {{ db_name }} SET search_path TO {{ tenant_name }}, public;
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_user }}"
+        login_password: "{{ db_password }}"
+        login_port: "{{ db_port }}"
+        db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+      ignore_errors: yes
+
+    - name: Create users table
+      postgresql_query:
+        query: |
+          CREATE TABLE IF NOT EXISTS users (
+            id SERIAL PRIMARY KEY,
+            email VARCHAR(255) UNIQUE NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            first_name VARCHAR(100),
+            last_name VARCHAR(100),
+            role VARCHAR(50) DEFAULT 'user',
+            is_active BOOLEAN DEFAULT true,
+            email_verified BOOLEAN DEFAULT false,
+            last_login TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+          
+          CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+          CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_user }}"
+        login_password: "{{ db_password }}"
+        login_port: "{{ db_port }}"
+        db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+
+    - name: Create tenant settings table
+      postgresql_query:
+        query: |
+          CREATE TABLE IF NOT EXISTS tenant_settings (
+            id SERIAL PRIMARY KEY,
+            setting_key VARCHAR(255) UNIQUE NOT NULL,
+            setting_value TEXT,
+            setting_type VARCHAR(50) DEFAULT 'string',
+            is_encrypted BOOLEAN DEFAULT false,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_user }}"
+        login_password: "{{ db_password }}"
+        login_port: "{{ db_port }}"
+        db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+
+  - name: Generate secure admin password
+    set_fact:
+      admin_password: "{{ lookup('password', '/dev/null length=20 chars=ascii_letters,digits') }}"
+    no_log: true
+
+  - name: Hash the admin password
+    command: "openssl passwd -6 -salt $(openssl rand -hex 8) {{ admin_password }}"
+    register: hashed_password
+    no_log: true
+
+  - name: Insert default admin user
+    postgresql_query:
+      query: |
+        INSERT INTO users (email, password_hash, first_name, last_name, role, email_verified)
+        VALUES (
+          'admin@{{ tenant_name }}.{{ domain_name | default("localhost") }}',
+          '{{ hashed_password.stdout }}',
+          'Admin',
+          'User',
+          'admin',
+          true
+        )
+        ON CONFLICT (email) DO NOTHING;
+      login_host: "{{ db_host }}"
+      login_user: "{{ db_user }}"
+      login_password: "{{ db_password }}"
+      login_port: "{{ db_port }}"
+      db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+    no_log: true
+
+  - name: Display admin credentials (save this securely!)
+    debug:
+      msg:
+        - "=========================================="
+        - "Tenant: {{ tenant_name }}"
+        - "Admin Email: admin@{{ tenant_name }}.{{ domain_name | default('localhost') }}"
+        - "Admin Password: {{ admin_password }}"
+        - "=========================================="
+        - "IMPORTANT: Save these credentials securely!"
+    run_once: true
+
+    - name: Insert default tenant settings
+      postgresql_query:
+        query: |
+          INSERT INTO tenant_settings (setting_key, setting_value, setting_type)
+          VALUES
+            ('tenant_name', '{{ tenant_name }}', 'string'),
+            ('tenant_id', '{{ tenant_id }}', 'string'),
+            ('tenant_tier', '{{ tenant_tier | default("standard") }}', 'string'),
+            ('environment', '{{ environment | default("dev") }}', 'string'),
+            ('created_at', CURRENT_TIMESTAMP::text, 'datetime')
+          ON CONFLICT (setting_key) DO NOTHING;
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_user }}"
+        login_password: "{{ db_password }}"
+        login_port: "{{ db_port }}"
+        db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+
+    - name: Create audit log table
+      postgresql_query:
+        query: |
+          CREATE TABLE IF NOT EXISTS audit_logs (
+            id BIGSERIAL PRIMARY KEY,
+            user_id INTEGER REFERENCES users(id),
+            action VARCHAR(100) NOT NULL,
+            entity_type VARCHAR(100),
+            entity_id VARCHAR(255),
+            old_values JSONB,
+            new_values JSONB,
+            ip_address INET,
+            user_agent TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+          
+          CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON audit_logs(user_id);
+          CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
+          CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at);
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_user }}"
+        login_password: "{{ db_password }}"
+        login_port: "{{ db_port }}"
+        db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+
+    - name: Create sessions table
+      postgresql_query:
+        query: |
+          CREATE TABLE IF NOT EXISTS sessions (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            token VARCHAR(255) UNIQUE NOT NULL,
+            expires_at TIMESTAMP NOT NULL,
+            ip_address INET,
+            user_agent TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+          
+          CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
+          CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+          CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_user }}"
+        login_password: "{{ db_password }}"
+        login_port: "{{ db_port }}"
+        db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+
+    - name: Verify database setup
+      postgresql_query:
+        query: "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public';"
+        login_host: "{{ db_host }}"
+        login_user: "{{ db_user }}"
+        login_password: "{{ db_password }}"
+        login_port: "{{ db_port }}"
+        db: "{{ db_name }}"
+      environment:
+        PGSSLMODE: require
+      register: tables_result
+
+    - name: Show created tables
+      debug:
+        var: tables_result
+
+    - name: Database seeding completed
+      debug:
+        msg: "Database seeding completed successfully for tenant {{ tenant_name }}"
+
+  handlers:
+    - name: Restart PostgreSQL
+      service:
+        name: postgresql
+        state: restarted

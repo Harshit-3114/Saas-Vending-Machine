@@ -1,0 +1,31 @@
+# Tenant Service Template
+# This template is processed by envsubst to create tenant-specific services
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${TENANT_NAME}-service
+  namespace: ${TENANT_NAME}
+  labels:
+    app: ${TENANT_NAME}-app
+    tenant: ${TENANT_NAME}
+  annotations:
+    description: "Service for ${TENANT_NAME} tenant application"
+spec:
+  type: ClusterIP
+  selector:
+    app: ${TENANT_NAME}-app
+    tenant: ${TENANT_NAME}
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
+    - name: metrics
+      port: 8081
+      targetPort: 8081
+      protocol: TCP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800

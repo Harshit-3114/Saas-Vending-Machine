@@ -1,0 +1,61 @@
+# Tenant Namespace Template
+# This template is processed by envsubst to create tenant-specific namespaces
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${TENANT_NAME}
+  labels:
+    tenant: ${TENANT_NAME}
+    tenant-id: ${tenant_id}
+    environment: ${ENVIRONMENT}
+    tier: ${TENANT_TIER}
+    managed-by: vending-machine
+    istio-injection: "disabled"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+  annotations:
+    tenant/description: "Namespace for tenant ${TENANT_NAME}"
+    tenant/created-at: "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+---
+# Resource Quota for the tenant
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: ${TENANT_NAME}-quota
+  namespace: ${TENANT_NAME}
+spec:
+  hard:
+    requests.cpu: "${K8S_CPU_REQUEST:-2}"
+    requests.memory: ${K8S_MEMORY_REQUEST:-4Gi}
+    limits.cpu: "${K8S_CPU_LIMIT:-4}"
+    limits.memory: ${K8S_MEMORY_LIMIT:-8Gi}
+    pods: "${K8S_MAX_PODS:-50}"
+    services: "${K8S_MAX_SERVICES:-20}"
+    persistentvolumeclaims: "${K8S_MAX_PVCS:-10}"
+    configmaps: "${K8S_MAX_CONFIGMAPS:-20}"
+    secrets: "${K8S_MAX_SECRETS:-20}"
+    services.loadbalancers: "${K8S_MAX_LBS:-2}"
+---
+# Limit Range for default resource constraints
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: ${TENANT_NAME}-limits
+  namespace: ${TENANT_NAME}
+spec:
+  limits:
+  - default:
+      cpu: "500m"
+      memory: "512Mi"
+    defaultRequest:
+      cpu: "100m"
+      memory: "128Mi"
+    max:
+      cpu: "${K8S_MAX_CONTAINER_CPU:-2}"
+      memory: ${K8S_MAX_CONTAINER_MEMORY:-4Gi}
+    min:
+      cpu: "10m"
+      memory: "64Mi"
+    type: Container

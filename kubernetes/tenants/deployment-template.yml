@@ -1,0 +1,128 @@
+# Tenant Deployment Template
+# This template is processed by envsubst to create tenant-specific deployments
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${TENANT_NAME}-app
+  namespace: ${TENANT_NAME}
+  labels:
+    app: ${TENANT_NAME}-app
+    tenant: ${TENANT_NAME}
+    tier: ${TENANT_TIER}
+spec:
+  replicas: ${REPLICAS:-1}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      app: ${TENANT_NAME}-app
+      tenant: ${TENANT_NAME}
+  template:
+    metadata:
+      labels:
+        app: ${TENANT_NAME}-app
+        tenant: ${TENANT_NAME}
+        tier: ${TENANT_TIER}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ${TENANT_NAME}-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ${APP_IMAGE:-nginx:alpine}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8080"
+          envFrom:
+            - configMapRef:
+                name: ${TENANT_NAME}-config
+            - secretRef:
+                name: ${TENANT_NAME}-app-secrets
+          resources:
+            requests:
+              cpu: ${CPU_REQUEST:-100m}
+              memory: ${MEMORY_REQUEST:-128Mi}
+            limits:
+              cpu: ${CPU_LIMIT:-500m}
+              memory: ${MEMORY_LIMIT:-512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 30
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cache
+              mountPath: /cache
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 10"]
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: cache
+          emptyDir:
+            sizeLimit: 100Mi
+      terminationGracePeriodSeconds: 60
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: tenant
+                      operator: In
+                      values:
+                        - ${TENANT_NAME}
+                topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              tenant: ${TENANT_NAME}

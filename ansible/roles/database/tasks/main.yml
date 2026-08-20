@@ -1,0 +1,15 @@
+---
+# Database Role - Main Tasks
+# Handles database creation and initial setup
+
+- name: Ensure PostgreSQL client is installed
+  include_tasks: install-client.yml
+
+- name: Create database
+  include_tasks: create-database.yml
+
+- name: Create database user
+  include_tasks: create-user.yml
+
+- name: Seed initial data
+  include_tasks: seed-data.yml

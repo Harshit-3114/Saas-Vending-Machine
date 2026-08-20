@@ -1,0 +1,20 @@
+# Ansible Inventory for SaaS Vending Machine
+# This inventory defines the bastion host used for database seeding
+
+[all:vars]
+ansible_python_interpreter=/usr/bin/python3
+# SSH key path can be overridden via environment variable ANSIBLE_SSH_KEY_PATH
+# or will use the default below
+ansible_ssh_private_key_file={{ lookup('env', 'ANSIBLE_SSH_KEY_PATH') | default('~/.ssh/saas-bastion-key', true) }}
+ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+
+[bastion]
+# Bastion host configuration - update these values for your environment
+# Can be overridden via environment variables:
+#   - ANSIBLE_BASTION_HOST
+#   - ANSIBLE_BASTION_USER
+{{ lookup('env', 'ANSIBLE_BASTION_HOST') | default('bastion.saas-platform.example.com', true) }} ansible_user={{ lookup('env', 'ANSIBLE_BASTION_USER') | default('ec2-user', true) }}
+
+[database]
+# Database endpoints will be added dynamically by the create-tenant script
+# No static entries needed here

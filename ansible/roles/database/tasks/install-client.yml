@@ -1,0 +1,71 @@
+---
+# Install PostgreSQL client
+
+- name: Detect OS family
+  setup:
+    filter: ansible_os_family
+  register: os_facts
+
+- name: Install PostgreSQL client on RedHat/CentOS/Rocky/AlmaLinux
+  block:
+    - name: Ensure PostgreSQL repository is configured (RedHat)
+      yum:
+        name: "https://download.postgresql.org/pub/repos/yum/reporpms/EL-{{ ansible_distribution_major_version }}-x86_64/pgdg-redhat-repo-latest.noarch.rpm"
+        state: present
+        disable_gpg_check: true
+      when: ansible_os_family == "RedHat"
+
+    - name: Install PostgreSQL client (RedHat)
+      yum:
+        name:
+          - postgresql15
+          - postgresql15-contrib
+        state: present
+      when: ansible_os_family == "RedHat"
+  when: ansible_os_family == "RedHat"
+  ignore_errors: true
+
+- name: Install PostgreSQL client on Debian/Ubuntu
+  block:
+    - name: Add PostgreSQL apt repository key (Debian/Ubuntu)
+      apt_key:
+        url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Add PostgreSQL apt repository (Debian/Ubuntu)
+      apt_repository:
+        repo: "deb http://apt.postgresql.org/pub/repos/apt {{ ansible_distribution_release }}-pgdg main"
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Update apt cache (Debian/Ubuntu)
+      apt:
+        update_cache: yes
+      when: ansible_os_family == "Debian"
+
+    - name: Install PostgreSQL client (Debian/Ubuntu)
+      apt:
+        name:
+          - postgresql-client-15
+          - postgresql-client-common
+        state: present
+      when: ansible_os_family == "Debian"
+  when: ansible_os_family == "Debian"
+  ignore_errors: true
+
+- name: Check if psql is available
+  command: which psql
+  register: psql_check
+  ignore_errors: true
+  changed_when: false
+
+- name: Set PostgreSQL binary path
+  set_fact:
+    psql_path: "{{ psql_check.stdout | default('/usr/bin/psql') }}"
+  when: psql_check.rc == 0
+
+- name: Display PostgreSQL client info
+  debug:
+    msg: "PostgreSQL client is available at: {{ psql_path | default('/usr/bin/psql') }}"
+  when: psql_check.rc == 0

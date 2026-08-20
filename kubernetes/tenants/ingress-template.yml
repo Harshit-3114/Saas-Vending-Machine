@@ -1,0 +1,85 @@
+# Tenant Ingress Template
+# This template is processed by envsubst to create tenant-specific ingress
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ${TENANT_NAME}-ingress
+  namespace: ${TENANT_NAME}
+  labels:
+    app: ${TENANT_NAME}-app
+    tenant: ${TENANT_NAME}
+  annotations:
+    # Nginx ingress controller annotations
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+    nginx.ingress.kubernetes.io/client-max-body-size: "100m"
+    nginx.ingress.kubernetes.io/rate-limit: "${RATE_LIMIT:-100}"
+    nginx.ingress.kubernetes.io/rate-limit-window: "1m"
+
+    # Cert-manager for SSL certificates
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+
+    # Additional security headers
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header X-Frame-Options "SAMEORIGIN" always;
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-XSS-Protection "1; mode=block" always;
+      add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+      add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';" always;
+
+    # Rate limiting per IP
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+    nginx.ingress.kubernetes.io/limit-connections: "5"
+
+    # Monitoring
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "10254"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - ${TENANT_NAME}.${DOMAIN_NAME:-saas-platform.example.com}
+        - api-${TENANT_NAME}.${DOMAIN_NAME:-saas-platform.example.com}
+      secretName: ${TENANT_NAME}-tls-cert
+  rules:
+    - host: ${TENANT_NAME}.${DOMAIN_NAME:-saas-platform.example.com}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ${TENANT_NAME}-service
+                port:
+                  number: 80
+    - host: api-${TENANT_NAME}.${DOMAIN_NAME:-saas-platform.example.com}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ${TENANT_NAME}-service
+                port:
+                  number: 80
+---
+# Optional: Certificate resource (if not using cert-manager annotations)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ${TENANT_NAME}-cert
+  namespace: ${TENANT_NAME}
+spec:
+  secretName: ${TENANT_NAME}-tls-cert
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - ${TENANT_NAME}.${DOMAIN_NAME:-saas-platform.example.com}
+    - api-${TENANT_NAME}.${DOMAIN_NAME:-saas-platform.example.com}
